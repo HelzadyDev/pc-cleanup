@@ -14,15 +14,32 @@ $isAdmin = ([Security.Principal.WindowsPrincipal] `
 
 if (-not $isAdmin) {
     Write-Host "Solicitando elevacao de privilegios (UAC)..." -ForegroundColor Yellow
-    $scriptPath = $MyInvocation.MyCommand.Definition
+
+    # URL fixa do script neste repositorio (necessaria pois quando executado
+    # via "irm ... | iex" nao existe um arquivo .ps1 real em disco para reabrir)
+    $scriptUrl = "https://raw.githubusercontent.com/HelzadyDev/pc-cleanup/main/clean/CleanWin10.ps1"
+    $scriptPath = $MyInvocation.MyCommand.Path
+
     try {
-        Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"" -Verb RunAs
+        # Se o script foi executado a partir de um arquivo real (.ps1 salvo em disco),
+        # reaproveita esse arquivo. Caso contrario (rodado via irm | iex), baixa uma
+        # copia temporaria para poder reabrir com -File.
+        if ([string]::IsNullOrEmpty($scriptPath)) {
+            $tempScript = Join-Path $env:TEMP "CleanWin10.ps1"
+            Invoke-RestMethod -Uri $scriptUrl -OutFile $tempScript
+            $scriptPath = $tempScript
+        }
+
+        Start-Process powershell -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"" -Verb RunAs
     } catch {
-        Write-Host "ERRO: A elevacao foi cancelada ou falhou. O script precisa ser executado como ADMINISTRADOR." -ForegroundColor Red
+        Write-Host "ERRO: A elevacao foi cancelada ou falhou." -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
         Pause
     }
     exit
 }
+
+try {
 
 Write-Host "============================================================"
 Write-Host "  LIMPEZA TOTAL DO SISTEMA - WINDOWS 10" -ForegroundColor Cyan
@@ -86,71 +103,55 @@ function Run-Step {
     Write-Host ("[{0}/{1}] {2}" -f $Index, $Total, $Name) -ForegroundColor Green
 }
 
-
+# ------------------------------------------------------------
+# Lista de etapas
+# ------------------------------------------------------------
 $steps = @(
     @{ Name = "Limpando arquivos temporarios do usuario"; Action = {
         Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando arquivos temporarios do sistema"; Action = {
         Remove-Item "C:\Windows\Temp\*" -Recurse -Force -ErrorAction SilentlyContinue
     }},
-
-    @{ Name = "Esvaziando a Lixeira"; Action = {
+    @{ Name = "Esvaziando a Lixeira (todos os drives)"; Action = {
         Clear-RecycleBin -Force -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando cache do Windows Update"; Action = {
         Stop-Service -Name wuauserv -Force -ErrorAction SilentlyContinue
         Remove-Item "C:\Windows\SoftwareDistribution\*" -Recurse -Force -ErrorAction SilentlyContinue
         Start-Service -Name wuauserv -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando cache DNS"; Action = {
         Clear-DnsClientCache
     }},
-
     @{ Name = "Limpando cache de miniaturas"; Action = {
         Remove-Item "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db" -Force -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando arquivos de prefetch"; Action = {
         Remove-Item "C:\Windows\Prefetch\*" -Recurse -Force -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando logs de erro do sistema (CBS)"; Action = {
         Remove-Item "C:\Windows\Logs\CBS\*" -Recurse -Force -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Limpando historico do Visualizador de Eventos"; Action = {
         Get-WinEvent -ListLog * -ErrorAction SilentlyContinue | ForEach-Object {
-            try {
-                wevtutil.exe cl $_.LogName
-            } catch {}
+            try { wevtutil.exe cl $_.LogName } catch {}
         }
     }},
-
     @{ Name = "Executando Limpeza de Disco"; Action = {
         Start-Process cleanmgr.exe -ArgumentList "/sagerun:1" -Wait -ErrorAction SilentlyContinue
     }},
-
     @{ Name = "Desativando hibernacao e Fast Startup"; Action = {
         powercfg /hibernate off
     }},
-
-    @{ Name = "Verificando arquivos do sistema (SFC /scannow)"; Action = {
+    @{ Name = "Verificando arquivos do sistema (sfc /scannow)"; Action = {
         sfc /scannow
     }}
 )
 
 $total = $steps.Count
-
 for ($i = 0; $i -lt $total; $i++) {
-    Run-Step `
-        -Index ($i + 1) `
-        -Total $total `
-        -Name $steps[$i].Name `
-        -Action $steps[$i].Action
+    Run-Step -Index ($i + 1) -Total $total -Name $steps[$i].Name -Action $steps[$i].Action
 }
 
 Write-Progress -Id 1 -Activity "Limpeza total do sistema" -Completed
@@ -158,7 +159,7 @@ Write-Progress -Id 2 -Activity "Etapa" -Completed
 
 Write-Host ""
 Write-Host "============================================================"
-Write-Host "  LIMPEZA CONCLUIDA!" -ForegroundColor Green
+Write-Host "  LIMPEZA CONCLUIDA! (100%)" -ForegroundColor Green
 Write-Host "============================================================"
 Write-Host ""
 
@@ -175,5 +176,16 @@ if ($reiniciar -eq "S" -or $reiniciar -eq "s") {
     Restart-Computer -Force -Delay 5
 } else {
     Write-Host "Reinicializacao cancelada. Voce pode reiniciar manualmente quando quiser."
+    Pause
+}
+
+} catch {
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Red
+    Write-Host "  OCORREU UM ERRO INESPERADO" -ForegroundColor Red
+    Write-Host "============================================================" -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Linha: $($_.InvocationInfo.ScriptLineNumber)" -ForegroundColor Red
     Pause
 }
