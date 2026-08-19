@@ -37,6 +37,7 @@ if (-not $isAdmin) {
         Pause
     }
     exit
+    
 }
 
 try {
