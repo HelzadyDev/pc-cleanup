@@ -176,8 +176,8 @@ if ($reiniciar -eq "S" -or $reiniciar -eq "s") {
     Write-Host "O PC sera reiniciado em 5 segundos..."
     Restart-Computer -Force -Delay 5
 } else {
-    Write-Host "Reinicializacao cancelada. Voce pode reiniciar manualmente quando quiser."
-    Pause
+    Write-Host "Reinicialização cancelada. Você pode reiniciar manualmente quando quiser."
+    exit
 }
 
 } catch {
